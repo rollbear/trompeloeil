@@ -182,9 +182,9 @@ namespace trompeloeil
     explicit
     co_return_handler_t(
       U&& u,
-      std::shared_ptr<yield_expr_list<Sig>> yields_)
-      : func(std::forward<U>(u))
-      , yields(std::move(yields_))
+      std::shared_ptr<yield_expr_list<Sig>> yields)
+      : func_(std::make_shared<T>(std::forward<U>(u)))
+      , yields_(std::move(yields))
     {}
 
     return_of_t<Sig>
@@ -193,11 +193,18 @@ namespace trompeloeil
       call_params_type_t<Sig>& params)
     override
     {
-      return run(owned_params<Sig>::make(params));
+      return run(func_, yields_, owned_params<Sig>::make(params));
     }
   private:
+    /*
+     * Pass func as shared_ptr to a static member function since it may be
+     * executed after the handler object has been destroyed
+     */
+    static
     return_of_t<Sig>
     run(
+      std::shared_ptr<T> func,
+      std::shared_ptr<yield_expr_list<Sig>> yields,
       owned_params_type_t<Sig> owned)
     {
       auto params = std::apply([](auto& ... p) {
@@ -214,11 +221,11 @@ namespace trompeloeil
           co_yield e.expr(params);
         }
       }
-      co_return func(params);
+      co_return (*func)(params);
     }
 
-    T func;
-    std::shared_ptr<yield_expr_list<Sig>> yields;
+    std::shared_ptr<T> func_;
+    std::shared_ptr<yield_expr_list<Sig>> yields_;
   };
 
   template <typename H, typename signature>

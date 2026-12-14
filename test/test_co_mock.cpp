@@ -55,6 +55,7 @@ namespace {
     MAKE_MOCK2(lazy_ref, coro::lazy_task<std::string>(std::string&, std::string&&));
     MAKE_MOCK1(lazy_str, coro::lazy_task<std::string>(std::string));
     MAKE_MOCK1(lazy_void, coro::lazy_task<void>(std::string));
+    MAKE_MOCK0(lazy_str0, coro::lazy_task<std::string>());
     MAKE_MOCK1(str, coro::task<std::string>(std::string));
 
 #ifdef __cpp_lib_generator
@@ -407,6 +408,47 @@ TEST_CASE_METHOD(
   REQUIRE(s == long_string('a'));
   std::invoke([&]() -> coro::task<void> { s = co_await t; });
   REQUIRE(s == long_string('a') + "!");
+  REQUIRE(reports.empty());
+}
+
+TEST_CASE_METHOD(
+  Fixture,
+  "A lazy coroutine can be executed after the expectation has been retired",
+  "[coro]")
+{
+  co_mock m;
+  auto t = std::invoke([&]{
+    auto v = long_string('a');
+    REQUIRE_CALL(m, lazy_str0()).CO_RETURN(v);
+    return m.lazy_str0();
+  });
+  std::string s;
+  std::invoke([&]() -> coro::task<void> { s = co_await t; });
+  REQUIRE(s == long_string('a'));
+  REQUIRE(reports.empty());
+}
+
+TEST_CASE_METHOD(
+  Fixture,
+  "CO_YIELDed values can be obtained after the expectation has been retired",
+  "[coro]")
+{
+  co_mock m;
+  std::optional<coro::task<std::string>> t;
+  {
+    REQUIRE_CALL(m, str(_))
+      .CO_YIELD(long_string('b'))
+      .CO_YIELD(long_string('c'))
+      .CO_RETURN(long_string('d'));
+    t.emplace(m.str(long_string('a')));
+  }
+  std::string s;
+  std::invoke([&]() -> coro::task<void> { s = co_await *t; });
+  REQUIRE(s == long_string('b'));
+  std::invoke([&]() -> coro::task<void> { s = co_await *t; });
+  REQUIRE(s == long_string('c'));
+  std::invoke([&]() -> coro::task<void> { s = co_await *t; });
+  REQUIRE(s == long_string('d'));
   REQUIRE(reports.empty());
 }
 
