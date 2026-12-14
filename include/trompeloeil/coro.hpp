@@ -122,6 +122,58 @@ namespace trompeloeil
     Expr e;
   };
 
+  /*
+   * An argument by value is passed to the coroutine by value. An argument
+   * by any reference type is passed as lvalue-reference.
+   */
+  template <typename T>
+  using owned_param_t = std::conditional_t<std::is_reference_v<T>, T&, T>;
+
+  template <typename T, typename P>
+  owned_param_t<T>
+  own_param(
+    std::reference_wrapper<P> p)
+  {
+    if constexpr (std::is_reference_v<T>)
+    {
+      return p.get();
+    }
+    else
+    {
+      return std::move(p.get());
+    }
+  }
+
+  template <typename Sig>
+  struct owned_params;
+
+  template <typename R, typename ... T>
+  struct owned_params<R(T...)>
+  {
+    using type = std::tuple<owned_param_t<T>...>;
+
+    static
+    type
+    make(
+      call_params_type_t<R(T...)>& params)
+    {
+      return make(params, std::index_sequence_for<T...>{});
+    }
+
+    template <size_t ... I>
+    static
+    type
+    make(
+      call_params_type_t<R(T...)>& params,
+      std::index_sequence<I...>)
+    {
+      return type(own_param<T>(std::get<I>(params))...);
+    }
+  };
+
+  template <typename Sig>
+  using owned_params_type_t = typename owned_params<Sig>::type;
+
   template <typename Sig, typename T>
   class co_return_handler_t : public return_handler<Sig>
   {
@@ -141,6 +193,17 @@ namespace trompeloeil
       call_params_type_t<Sig>& params)
     override
     {
+      return run(owned_params<Sig>::make(params));
+    }
+  private:
+    return_of_t<Sig>
+    run(
+      owned_params_type_t<Sig> owned)
+    {
+      auto params = std::apply([](auto& ... p) {
+                                 return call_params_type_t<Sig>(p...);
+                               },
+                               owned);
       using coro_type = return_of_t<Sig>;
       using promise_type = typename std::coroutine_traits<coro_type>::promise_type;
       using value_type = coro_value_type_t<coro_type>;
@@ -153,7 +216,7 @@ namespace trompeloeil
       }
       co_return func(params);
     }
-  private:
+
     T func;
     std::shared_ptr<yield_expr_list<Sig>> yields;
   };

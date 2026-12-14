@@ -24,6 +24,8 @@
 #include "micro_coro.hpp"
 #include "test_reporter.hpp"
 #include <optional>
+#include <stdexcept>
+#include <string>
 
 #include <version>
 #ifdef __cpp_lib_generator
@@ -35,6 +37,11 @@ using trompeloeil::_;
 namespace {
   using iptr = std::unique_ptr<int>;
 
+  std::string long_string(char c)
+  {
+    return std::string(64, c);
+  }
+
   struct co_mock {
     MAKE_MOCK0 (intret, coro::task<int>());
     MAKE_MOCK0 (voidret, coro::task<void>());
@@ -44,6 +51,11 @@ namespace {
     MAKE_MOCK0(free_intret, coro::co_await_task<int>());
     MAKE_MOCK0(free_voidret, coro::co_await_task<void>());
     MAKE_MOCK1(free_unique, coro::co_await_task<iptr>(iptr));
+
+    MAKE_MOCK2(lazy_ref, coro::lazy_task<std::string>(std::string&, std::string&&));
+    MAKE_MOCK1(lazy_str, coro::lazy_task<std::string>(std::string));
+    MAKE_MOCK1(lazy_void, coro::lazy_task<void>(std::string));
+    MAKE_MOCK1(str, coro::task<std::string>(std::string));
 
 #ifdef __cpp_lib_generator
     MAKE_MOCK0 (stdgen, std::generator<int>());
@@ -295,6 +307,106 @@ TEST_CASE_METHOD(
   std::invoke([&]() -> coro::task<void>
               { v = co_await p; });
   REQUIRE(v == 0);
+  REQUIRE(reports.empty());
+}
+
+TEST_CASE_METHOD(
+  Fixture,
+  "A lazy coroutine refers to the caller's objects for reference parameters",
+  "[coro]")
+{
+  co_mock m;
+  auto lref = long_string('a');
+  auto rref = long_string('b');
+  auto t = std::invoke([&] {
+    REQUIRE_CALL(m, lazy_ref(_, _)).CO_RETURN((_1 += "!") + _2);
+
+    return m.lazy_ref(lref, std::move(rref));
+  });
+  REQUIRE(lref == long_string('a'));
+  std::string s;
+  std::invoke([&]() -> coro::task<void> { s = co_await t; });
+  REQUIRE(s == long_string('a') + "!" + long_string('b'));
+  REQUIRE(lref == long_string('a') + "!");
+  REQUIRE(rref == long_string('b'));
+  REQUIRE(reports.empty());
+}
+
+TEST_CASE_METHOD(
+  Fixture,
+  "Exception from CO_THROW is thrown from co_await of a lazy coroutine",
+  "[coro]")
+{
+  co_mock m;
+  auto t = std::invoke([&] {
+    REQUIRE_CALL(m, lazy_str(_)).CO_THROW(std::runtime_error(_1));
+
+    return m.lazy_str(long_string('a'));
+  });
+  std::string what;
+  std::invoke([&]() -> coro::task<void> {
+    try {
+      co_await t;
+    }
+    catch (const std::runtime_error& e) {
+      what = e.what();
+    }
+  });
+  REQUIRE(what == long_string('a'));
+  REQUIRE(reports.empty());
+}
+
+TEST_CASE_METHOD(
+  Fixture,
+  "A lazy coroutine can CO_RETURN a value computed from a parameter",
+  "[coro]")
+{
+  co_mock m;
+  auto t = std::invoke([&] {
+    REQUIRE_CALL(m, lazy_str(_)).CO_RETURN(_1 + "!");
+
+    return m.lazy_str(long_string('a'));
+  });
+  std::string s;
+  std::invoke([&]() -> coro::task<void> { s = co_await t; });
+  REQUIRE(s == long_string('a') + "!");
+  REQUIRE(reports.empty());
+}
+
+TEST_CASE_METHOD(
+  Fixture,
+  "A lazy void coroutine with a parameter can CO_RETURN",
+  "[coro]")
+{
+  co_mock m;
+  auto t = std::invoke([&]{
+    REQUIRE_CALL(m, lazy_void(_)).CO_RETURN();
+
+    return m.lazy_void(long_string('a'));
+  });
+  int x = 0;
+  std::invoke([&]() -> coro::task<void> { co_await t; x = 1; });
+  REQUIRE(x == 1);
+  REQUIRE(reports.empty());
+}
+
+TEST_CASE_METHOD(
+  Fixture,
+  "CO_YIELD and CO_RETURN can use a parameter after the mock function has returned",
+  "[coro]")
+{
+  co_mock m;
+  auto t = std::invoke([&] {
+    REQUIRE_CALL(m, str(_))
+    .CO_YIELD(_1)
+    .CO_RETURN(_1 + "!");
+    return m.str(long_string('a'));
+  });
+  std::string s;
+  std::invoke([&]() -> coro::task<void> { s = co_await t; });
+  REQUIRE(s == long_string('a'));
+  std::invoke([&]() -> coro::task<void> { s = co_await t; });
+  REQUIRE(s == long_string('a') + "!");
   REQUIRE(reports.empty());
 }
 

@@ -426,6 +426,198 @@ namespace coro
       std::coroutine_handle<co_await_promise>::from_promise(*this)};
   }
 
+  // A lazy task does not start executing until it is co_await:ed, i.e.
+  // typically after the function that created it has returned.
+  template <typename>
+  struct lazy_task;
+
+  struct lazy_promise_base
+  {
+    std::suspend_always
+    initial_suspend()
+      const
+      noexcept
+    {
+      return {};
+    }
+
+    auto
+    final_suspend()
+      const
+      noexcept
+    {
+      struct final_awaiter
+      {
+        bool
+        await_ready()
+          const
+          noexcept
+        {
+          return false;
+        }
+
+        std::coroutine_handle<>
+        await_suspend(std::coroutine_handle<>)
+          noexcept
+        {
+          return continuation_ ? continuation_ : std::noop_coroutine();
+        }
+
+        void
+        await_resume()
+          const
+          noexcept
+        {
+        }
+
+        std::coroutine_handle<> continuation_;
+      };
+      return final_awaiter{continuation_};
+    }
+
+    void
+    unhandled_exception()
+      noexcept
+    {
+      exception_ = std::current_exception();
+    }
+
+    void
+    continuation(std::coroutine_handle<> next)
+      noexcept
+    {
+      continuation_ = next;
+    }
+
+    void
+    rethrow_if_exception()
+    {
+      if (exception_)
+      {
+        std::rethrow_exception(exception_);
+      }
+    }
+  private:
+    std::exception_ptr exception_ = nullptr;
+    std::coroutine_handle<> continuation_{nullptr};
+  };
+
+  template <typename T>
+  struct lazy_promise : lazy_promise_base
+  {
+    lazy_task<T>
+    get_return_object()
+      noexcept;
+
+    void
+    return_value(T t)
+    {
+      value_.template emplace<T>(std::move(t));
+    }
+
+    T
+    result()
+    {
+      rethrow_if_exception();
+      if (auto v = std::get_if<T>(&value_))
+      {
+        return std::move(*v);
+      }
+      abort();
+    }
+  private:
+    std::variant<std::monostate, T> value_;
+  };
+
+  template <>
+  struct lazy_promise<void> : lazy_promise_base
+  {
+    lazy_task<void>
+    get_return_object()
+      noexcept;
+
+    void
+    return_void()
+      noexcept
+    {
+    }
+
+    void
+    result()
+    {
+      rethrow_if_exception();
+    }
+  };
+
+  template <typename T>
+  struct lazy_task
+  {
+    using promise_type = lazy_promise<T>;
+
+    explicit lazy_task(std::coroutine_handle<promise_type> h = nullptr) : coroutine_(h) {}
+
+    lazy_task(lazy_task &&h) : coroutine_(std::exchange(h.coroutine_, nullptr)) {}
+
+    ~lazy_task()
+    {
+      if (coroutine_) {
+        coroutine_.destroy();
+      }
+    }
+
+    auto
+    operator co_await()
+      noexcept
+    {
+      struct awaitable
+      {
+        bool
+        await_ready()
+          const
+          noexcept
+        {
+          return coroutine_.done();
+        }
+
+        std::coroutine_handle<>
+        await_suspend(std::coroutine_handle<> next)
+          noexcept
+        {
+          coroutine_.promise().continuation(next);
+          return coroutine_;
+        }
+
+        decltype(auto)
+        await_resume()
+        {
+          return coroutine_.promise().result();
+        }
+
+        std::coroutine_handle<promise_type> coroutine_;
+      };
+      return awaitable{coroutine_};
+    }
+
+  private:
+    std::coroutine_handle<promise_type> coroutine_;
+  };
+
+  template <typename T>
+  lazy_task<T>
+  lazy_promise<T>::get_return_object()
+    noexcept
+  {
+    return lazy_task<T>{std::coroutine_handle<lazy_promise>::from_promise(*this)};
+  }
+
+  inline
+  lazy_task<void>
+  lazy_promise<void>::get_return_object()
+    noexcept
+  {
+    return lazy_task<void>{std::coroutine_handle<lazy_promise>::from_promise(*this)};
+  }
+
   template <typename>
   struct generator;
 
