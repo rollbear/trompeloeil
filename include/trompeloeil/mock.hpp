@@ -985,16 +985,31 @@ template <typename T>
   template <typename T, typename U>
   using is_equal_comparable = is_detected<equality_comparison, T, U>;
 
+  /* No type can be meaningfully compared with this. If a type appears to
+   * be comparable with it, it has an unconstrained operator== template,
+   * e.g. tl::expected, for which the comparison with null may well fail
+   * to compile even though it is declared.
+   * See https://github.com/rollbear/trompeloeil/issues/359
+   */
+  struct comparison_probe {};
+
+  template <typename T>
+  using is_comparable_with_anything = is_equal_comparable<T, comparison_probe>;
+
 #if defined(_MSC_VER) && (_MSC_VER < 1910)
   template <typename T>
-  using is_null_comparable = is_equal_comparable<T, std::nullptr_t>;
+  using is_null_comparable = std::integral_constant<
+    bool,
+    is_equal_comparable<T, std::nullptr_t>::value
+    && !is_comparable_with_anything<T>::value
+  >;
 #else
   template <typename T>
   using is_null_comparable = std::integral_constant<
     bool,
     std::is_pointer<T>::value
     || std::is_member_pointer<T>::value
-    || is_equal_comparable<T, indirect_null>::value
+    || (is_equal_comparable<T, indirect_null>::value && !is_comparable_with_anything<T>::value)
   >;
 #endif
 

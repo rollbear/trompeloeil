@@ -206,6 +206,37 @@ namespace path_like
   };
 } /* namespace path_like */
 
+/* Mimics how tl::expected (https://github.com/TartanLlama/expected) declares
+ * its comparison operators
+ */
+template <typename T>
+struct unconstrained_eq
+{
+  bool has_value() const { return true; }
+  T const& operator*() const { return value; }
+  template <typename U>
+  friend constexpr bool operator==(unconstrained_eq const & e, U const& u)
+  {
+    return e.has_value() ? *e == u : false;
+  }
+  template <typename U>
+  friend constexpr bool operator==(U const& u, unconstrained_eq const& e)
+  {
+    return e == u;
+  }
+
+  friend std::ostream& operator<<(std::ostream& os, const unconstrained_eq& e) {
+    return os << "unconstrained_eq{" << e.value << '}';
+  }
+  T value;
+};
+
+struct unconstrained_eq_mock
+{
+  MAKE_MOCK0(get_value, unconstrained_eq<int> ());
+  MAKE_MOCK1(set, void(unconstrained_eq<int>));
+};
+
 TEST_CASE(
     "C++11: exceptions thrown during expectation construction, shall not lead to resource leaks.",
     "[C++11]"
@@ -239,6 +270,40 @@ TEST_CASE_METHOD(
   REQUIRE_CALL_V(m, func(path_like::path{"foo"}));
   m.func(path_like::path{"foo"});
   REQUIRE(reports.empty());
+}
+
+TEST_CASE_METHOD(
+        Fixture,
+        "C++11: an expected like type with unconstrained comparison operators can be returned",
+        "[C++11]")
+{
+  unconstrained_eq_mock m;
+  auto rv = unconstrained_eq<int>{15};
+  REQUIRE_CALL_V(m, get_value(),
+    .LR_RETURN(rv));
+  auto result = m.get_value();
+  REQUIRE(*result == 15);
+  REQUIRE(reports.empty());
+}
+
+TEST_CASE_METHOD(
+  Fixture,
+  "C++11: an expected type with unconstrained comparison operator can be reported",
+  "[C++11]")
+{
+  unconstrained_eq_mock m;
+  try {
+    m.set(unconstrained_eq<int>{3});
+    FAIL("didn't throw");
+  }
+  catch (reported)
+  {
+    auto re = R":(No match for call.*void\(unconstrained_eq<int>\) with\.
+  param  _1 == unconstrained_eq\{3\}):";
+    auto& msg = reports.front().msg;
+    INFO("msg=" << msg << "\nre=" << re);
+    REQUIRE(is_match(msg, re));
+  }
 }
 
 // mock_interface<> tests
