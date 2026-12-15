@@ -974,25 +974,6 @@ template <typename T>
   };
 
   struct indirect_null {
-#if !TROMPELOEIL_CLANG
-    template <
-      typename T,
-      typename = detail::enable_if_t<std::is_convertible<std::nullptr_t, T>::value>
-    >
-    operator T&&() const = delete;
-#endif
-#if TROMPELOEIL_GCC || TROMPELOEIL_MSVC
-
-    template <typename T, typename C, typename ... As>
-    using memfunptr = T (C::*)(As...);
-
-    template <typename T>
-    operator T*() const;
-    template <typename T, typename C>
-    operator T C::*() const;
-    template <typename T, typename C, typename ... As>
-    operator memfunptr<T,C,As...>() const;
-#endif /* TROMPELOEIL_GCC || TROMPELOEIL_MSVC */
     operator std::nullptr_t() const;
   };
 
@@ -1009,7 +990,12 @@ template <typename T>
   using is_null_comparable = is_equal_comparable<T, std::nullptr_t>;
 #else
   template <typename T>
-  using is_null_comparable = is_equal_comparable<T, indirect_null>;
+  using is_null_comparable = std::integral_constant<
+    bool,
+    std::is_pointer<T>::value
+    || std::is_member_pointer<T>::value
+    || is_equal_comparable<T, indirect_null>::value
+  >;
 #endif
 
   template <typename T, typename = decltype(std::declval<T const&>() == nullptr)>

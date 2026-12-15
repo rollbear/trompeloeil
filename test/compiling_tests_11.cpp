@@ -144,6 +144,67 @@ namespace
 
 } /* unnamed namespace */
 
+/* Mimics how boost::filesystem::path (v4) declares its comparison
+ * operators
+ */
+namespace path_like
+{
+  std::true_type check_convertible(const char*);
+  std::true_type check_convertible(const wchar_t*);
+  std::true_type check_convertible(std::string const&);
+  std::true_type check_convertible(std::wstring const&);
+  std::false_type check_convertible(std::nullptr_t);
+  std::false_type check_convertible(...);
+
+  /* Overload resolution in a base clause is not a SFINAE context, so an
+   * ambiguous call is a hard error when the trait is instantiated.
+   */
+  template <typename T>
+  class is_convertible_to_path_source :
+    decltype(check_convertible(std::declval<T const&>())){};
+
+  struct path
+  {
+    std::string s;
+
+    friend bool operator==(path const& lhs, path const& rhs) noexcept
+    {
+      return lhs.s == rhs.s;
+    }
+    friend std::ostream& operator<<(std::ostream& os, path const& p)
+    {
+      return os << p.s;
+    }
+  };
+
+
+  template <typename Path, typename Source>
+  typename std::enable_if<
+    std::is_same<Path, path>::value
+      && is_convertible_to_path_source<Source>::value,
+    bool
+  >::type
+  operator==(Path const& lhs, Source const& rhs)
+  {
+    return lhs == path(rhs);
+  }
+
+  template <typename Source, typename Path>
+  typename std::enable_if<
+    std::is_same<Path, path>::value
+      && is_convertible_to_path_source<Source>::value,
+    bool
+  >::type
+  operator==(Source const& lhs, Path const& rhs)
+  {
+    return path(lhs) == rhs;
+  }
+
+  struct path_mock
+  {
+    MAKE_CONST_MOCK1(func, void(const path&));
+  };
+} /* namespace path_like */
 
 TEST_CASE(
     "C++11: exceptions thrown during expectation construction, shall not lead to resource leaks.",
@@ -167,6 +228,17 @@ TEST_CASE(
   };
 
   REQUIRE_THROWS_AS(makeExpectation(), throwing_action);
+}
+
+TEST_CASE_METHOD(
+        Fixture,
+        "C++11: a type with comparison operators constrained by a non SFINAE friendly trait can be a parameter",
+        "[C++11]")
+{
+  path_like::path_mock m;
+  REQUIRE_CALL_V(m, func(path_like::path{"foo"}));
+  m.func(path_like::path{"foo"});
+  REQUIRE(reports.empty());
 }
 
 // mock_interface<> tests
