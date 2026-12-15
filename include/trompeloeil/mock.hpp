@@ -549,13 +549,13 @@ namespace trompeloeil {
   class mini_span
   {
   public:
+#if TROMPELOEIL_CLANG && TROMPELOEIL_CLANG_VERSION >= 220000
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunsafe-buffer-usage"
+#endif
     mini_span(T* address, size_t size) noexcept : begin_(address), end_(address + size) {}
     T* begin() const noexcept { return begin_; }
     T* end() const noexcept { return end_; }
-#if TROMPELOEIL_CLANG && TROMPELOEIL_CLANG_VERSION >= 220000
-#pragma clang diagnostic ignored "-Wunsafe-buffer-usage"
-#pragma clang diagnostic push
-#endif
     size_t size() const { return static_cast<size_t>(end_ - begin_); }
 #if TROMPELOEIL_CLANG && TROMPELOEIL_CLANG_VERSION >= 220000
 #pragma clang diagnostic pop
@@ -2952,8 +2952,8 @@ template <typename T>
     using call_matcher_base<Sig>::loc;
 
 #if TROMPELOEIL_GCC && TROMPELOEIL_GCC_VERSION >= 70000 && TROMPELOEIL_GCC_VERSION < 80000
-#pragma GCC diagnostic ignored "-Wconversion"
 #pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wconversion"
 #endif
     template <typename ... U>
     call_matcher(
@@ -3442,13 +3442,16 @@ template <typename T>
   TROMPELOEIL_CONCAT(trompeloeil_l_ ## name ## _, __LINE__)
 
 #if TROMPELOEIL_CLANG && TROMPELOEIL_CLANG_VERSION >= 220000
-#pragma clang diagnostic ignored "-Wc2y-extensions"
-#pragma clang diagnostic push
-#endif
+// The warning is issued where the macro is expanded, so it must be
+// suppressed there, and only there.
+#define TROMPELOEIL_COUNT_ID(name)                                       \
+  _Pragma("clang diagnostic push")                                       \
+  _Pragma("clang diagnostic ignored \"-Wc2y-extensions\"")               \
+  TROMPELOEIL_CONCAT(trompeloeil_c_ ## name ## _, __COUNTER__)           \
+  _Pragma("clang diagnostic pop")
+#else
 #define TROMPELOEIL_COUNT_ID(name)                                       \
   TROMPELOEIL_CONCAT(trompeloeil_c_ ## name ## _, __COUNTER__)
-#if TROMPELOEIL_CLANG && TROMPELOEIL_CLANG_VERSION >= 220000
-#pragma clang diagnostic pop
 #endif
 
 #if TROMPELOEIL_MSVC_PREPROCESSOR
@@ -3918,12 +3921,14 @@ template <typename T>
     TROMPELOEIL_REQUIRE_CALL_V_LAMBDA(obj, func, #obj, #func, __VA_ARGS__)
 
 #if TROMPELOEIL_GCC
-// This is highly unfortunate. Conversion warnings are desired here, but there
-// are situations when the wildcard _ uses conversion when creating an
-// expectation. It would be much better if the warning could be suppressed only
-// for that type. See https://github.com/rollbear/trompeloeil/issues/293
+// This is highly unfortunate. Conversion warnings are desired, but g++ warns
+// when the wildcard _ is converted to a parameter type that has a converting
+// constructor accepting it, see https://github.com/rollbear/trompeloeil/issues/293
+// The conversion happens where an expectation is created in the user's code,
+// and g++ does not allow a _Pragma inside an expression, so the warning cannot
+// be suppressed only there. It is therefore disabled for the remainder of the
+// translation unit.
 #pragma GCC diagnostic ignored "-Wconversion"
-#pragma GCC diagnostic push
 #endif
 #define TROMPELOEIL_REQUIRE_CALL_V_LAMBDA(obj, func, obj_s, func_s, ...)       \
   [&]                                                                          \
@@ -3937,9 +3942,6 @@ template <typename T>
       __VA_ARGS__                                                              \
       ;                                                                        \
   }()
-#if TROMPELOEIL_GCC
-#pragma GCC diagnostic pop
-#endif
 #define TROMPELOEIL_REQUIRE_CALL_LAMBDA_OBJ(obj, func, obj_s, func_s)          \
   ::trompeloeil::call_validator_t<trompeloeil_s_t>{(obj)} +                    \
       ::trompeloeil::detail::conditional_t<false,                              \

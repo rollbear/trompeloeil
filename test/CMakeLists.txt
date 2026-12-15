@@ -154,6 +154,18 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "Clang" OR CMAKE_CXX_COMPILER_ID MATCHES "GNU")
               " -Wno-reserved-identifier")
     endif()
 
+    # Disable for Catch2 v2, which uses __COUNTER__, a C2y extension
+    # according to clang-22 and later.
+    if (${Catch2_VERSION_MAJOR} EQUAL 2)
+      check_cxx_compiler_flag("-Wno-c2y-extensions" WARN_C2Y_EXTENSIONS)
+
+      if (WARN_C2Y_EXTENSIONS)
+        string(APPEND
+                WARN_FLAGS
+                " -Wno-c2y-extensions")
+      endif()
+    endif()
+
     check_cxx_compiler_flag("-Wfloat-equal" WFLOAT_EQUAL)
     if (WFLOAT_EQUAL)
         string(APPEND WARN_FLAGS " -Wno-float-equal")

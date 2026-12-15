@@ -41,8 +41,8 @@ struct regex_check
     noexcept
       : begin_(s.data())
 #if TROMPELOEIL_CLANG && TROMPELOEIL_CLANG_VERSION >= 220000
-#pragma clang diagnostic ignored "-Wunsafe-buffer-usage"
 #pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunsafe-buffer-usage"
 #endif
         , end_(begin_ + s.length())
 #if TROMPELOEIL_CLANG && TROMPELOEIL_CLANG_VERSION >= 220000
@@ -56,8 +56,8 @@ struct regex_check
     noexcept
       : begin_(s)
 #if TROMPELOEIL_CLANG && TROMPELOEIL_CLANG_VERSION >= 220000
-#pragma clang diagnostic ignored "-Wunsafe-buffer-usage"
 #pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunsafe-buffer-usage"
 #endif
         , end_(s ? begin_ + strlen(s) : nullptr)
 #if TROMPELOEIL_CLANG && TROMPELOEIL_CLANG_VERSION >= 220000
