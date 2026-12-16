@@ -1,3 +1,22 @@
+v50  2026-12-16
+
+	* Silenced clang warning about  __COUNTER__ being a C2y extension.
+	  Unfortunately it cannot be removed without breaking code.
+
+	* Fixed incorrect warning suppressions in gcc and clang.
+
+	* Fixed compilation error with when using types with unconstrained templated
+	 operator==, like tl::expected. Thank you Florian Wilmshöver for reporting
+
+	* Fixed compilation error with SFINAE unfriendly types in expectations, like
+	  boost::filesystem::path. Thank you Wojciech Kucjas for reporting
+
+	* Fixed bugs where coroutines could refer to dangling objects. Thank you
+	  Dmytro Bolsunov for reporting.
+
+	* Support coroutines with non-member operator co_await. Thank you
+	  Winston Liu for submitting the fix.
+
 	* Dereferencing matcher, operator* can be used with pointer-like
 	  objects, e.g. std::optional<>. Thank you Mathias Stearn for
 	  reporting.
